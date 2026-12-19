@@ -19,7 +19,10 @@ const PAGE_SIZE = 1000;
 async function fetchAll(table: 'consumers' | 'profiles' | 'ledgers') {
   const rows: Record<string, unknown>[] = [];
   for (let from = 0; ; from += PAGE_SIZE) {
-    const { data, error } = await supabase.from(table).select('*').range(from, from + PAGE_SIZE - 1);
+    const { data, error } = await supabase
+      .from(table)
+      .select('*')
+      .range(from, from + PAGE_SIZE - 1);
     if (error) throw new Error(`Could not download ${table}: ${error.message}`);
     const page = (data ?? []) as Record<string, unknown>[];
     rows.push(...page);
@@ -30,8 +33,11 @@ async function fetchAll(table: 'consumers' | 'profiles' | 'ledgers') {
 
 const number = (value: unknown) => Number(value ?? 0) || 0;
 
-export function mapAdminSnapshot(snapshot: AdminDatabaseSnapshot): { consumers: ConsumerModel[]; ledgers: BillingRecord[] } {
-  const consumers: ConsumerModel[] = snapshot.consumers.map(row => ({
+export function mapAdminSnapshot(snapshot: AdminDatabaseSnapshot): {
+  consumers: ConsumerModel[];
+  ledgers: BillingRecord[];
+} {
+  const consumers: ConsumerModel[] = snapshot.consumers.map((row) => ({
     id: String(row.id ?? ''),
     serialNumber: String(row.serial_number ?? ''),
     meterNumber: String(row.meter_number ?? ''),
@@ -43,10 +49,10 @@ export function mapAdminSnapshot(snapshot: AdminDatabaseSnapshot): { consumers: 
     isActive: Boolean(row.is_active),
     leftDate: row.left_date == null ? null : String(row.left_date),
     connectionDate: String(row.connection_date ?? ''),
-    phaseType: (row.phase_type === 'Three Phase' ? 'Three Phase' : 'Single Phase'),
+    phaseType: row.phase_type === 'Three Phase' ? 'Three Phase' : 'Single Phase',
   }));
 
-  const ledgers: BillingRecord[] = snapshot.ledgers.map(row => ({
+  const ledgers: BillingRecord[] = snapshot.ledgers.map((row) => ({
     billId: String(row.bill_id ?? ''),
     consumerId: String(row.consumer_id ?? ''),
     monthYear: String(row.month_year ?? ''),
@@ -61,25 +67,35 @@ export function mapAdminSnapshot(snapshot: AdminDatabaseSnapshot): { consumers: 
     adjustmentRupees: number(row.adjustment_rupees),
     totalRupees: number(row.total_rupees),
     receivingAmount: number(row.receiving_amount),
-    status: (['PAID', 'PARTIAL'].includes(String(row.status ?? '').toUpperCase()) ? String(row.status).toUpperCase() : 'UNPAID') as PaymentStatus,
+    status: (['PAID', 'PARTIAL'].includes(String(row.status ?? '').toUpperCase())
+      ? String(row.status).toUpperCase()
+      : 'UNPAID') as PaymentStatus,
     paidDate: row.paid_date == null ? null : String(row.paid_date),
     paymentMethod: row.payment_method == null ? undefined : String(row.payment_method),
     remarks: row.remarks == null ? undefined : String(row.remarks),
   }));
 
   consumers.sort((a, b) => compareMeterNumbers(a.meterNumber, b.meterNumber));
-  const meterByConsumer = new Map(consumers.map(consumer => [consumer.id, consumer.meterNumber]));
-  ledgers.sort((a, b) => compareMeterNumbers(meterByConsumer.get(a.consumerId), meterByConsumer.get(b.consumerId)) || b.issueDate.localeCompare(a.issueDate) || b.billId.localeCompare(a.billId, undefined, { numeric: true }));
+  const meterByConsumer = new Map(consumers.map((consumer) => [consumer.id, consumer.meterNumber]));
+  ledgers.sort(
+    (a, b) =>
+      compareMeterNumbers(meterByConsumer.get(a.consumerId), meterByConsumer.get(b.consumerId)) ||
+      b.issueDate.localeCompare(a.issueDate) ||
+      b.billId.localeCompare(a.billId, undefined, { numeric: true })
+  );
   return { consumers, ledgers };
 }
 
-export function mapAdminSnapshotWithQueue(snapshot: AdminDatabaseSnapshot, queue: PendingMutation[]) {
-  const consumers = snapshot.consumers.map(row => ({ ...row }));
-  const ledgers = snapshot.ledgers.map(row => ({ ...row }));
+export function mapAdminSnapshotWithQueue(
+  snapshot: AdminDatabaseSnapshot,
+  queue: PendingMutation[]
+) {
+  const consumers = snapshot.consumers.map((row) => ({ ...row }));
+  const ledgers = snapshot.ledgers.map((row) => ({ ...row }));
   for (const mutation of queue) {
     const target = mutation.table === 'consumers' ? consumers : ledgers;
     const key = mutation.table === 'consumers' ? 'id' : 'bill_id';
-    const index = target.findIndex(row => String(row[key] ?? '') === mutation.recordId);
+    const index = target.findIndex((row) => String(row[key] ?? '') === mutation.recordId);
     if (mutation.operation === 'INSERT') {
       if (index < 0) target.push({ ...mutation.payload });
       else target[index] = { ...target[index], ...mutation.payload };
@@ -96,25 +112,44 @@ export const adminDataDownloadService = {
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw) as AdminDatabaseSnapshot;
-      if (parsed.userId !== userId || parsed.schemaVersion !== 1 ||
-        !Array.isArray(parsed.consumers) || !Array.isArray(parsed.profiles) || !Array.isArray(parsed.ledgers) ||
-        typeof parsed.downloadedAt !== 'string') return null;
+      if (
+        parsed.userId !== userId ||
+        parsed.schemaVersion !== 1 ||
+        !Array.isArray(parsed.consumers) ||
+        !Array.isArray(parsed.profiles) ||
+        !Array.isArray(parsed.ledgers) ||
+        typeof parsed.downloadedAt !== 'string'
+      )
+        return null;
       return parsed;
-    } catch { return null; }
+    } catch {
+      return null;
+    }
   },
 
-  async downloadAll(userId: string, onProgress?: (table: string) => void): Promise<AdminDatabaseSnapshot> {
+  async downloadAll(
+    userId: string,
+    onProgress?: (table: string) => void
+  ): Promise<AdminDatabaseSnapshot> {
     onProgress?.('Consumers');
     const consumers = await fetchAll('consumers');
     onProgress?.('Profiles');
-    const profiles = (await fetchAll('profiles')).map(row => Object.fromEntries(
-      Object.entries(row).filter(([field]) => !/(password|token|secret|private[_-]?key)/i.test(field)),
-    ));
+    const profiles = (await fetchAll('profiles')).map((row) =>
+      Object.fromEntries(
+        Object.entries(row).filter(
+          ([field]) => !/(password|token|secret|private[_-]?key)/i.test(field)
+        )
+      )
+    );
     onProgress?.('Billing records');
     const ledgers = await fetchAll('ledgers');
     const snapshot: AdminDatabaseSnapshot = {
-      userId, consumers, profiles, ledgers,
-      downloadedAt: new Date().toISOString(), schemaVersion: 1,
+      userId,
+      consumers,
+      profiles,
+      ledgers,
+      downloadedAt: new Date().toISOString(),
+      schemaVersion: 1,
     };
     await AsyncStorage.setItem(keyFor(userId), JSON.stringify(snapshot));
     return snapshot;

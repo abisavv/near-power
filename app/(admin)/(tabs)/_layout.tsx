@@ -37,6 +37,8 @@ export default function AdminTabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
+        lazy: true,
+        freezeOnBlur: true,
         tabBarShowLabel: false,
         tabBarStyle: {
           position: 'absolute',

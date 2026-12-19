@@ -3,7 +3,7 @@ import { Stack } from "expo-router";
 export default function AdminLayout(){
     return (
         <Stack
-        screenOptions={{ headerShown: false}}>
+        screenOptions={{ headerShown: false,}}>
             <Stack.Screen name="requests"/>
             <Stack.Screen name="(tabs)"/>
         </Stack>
